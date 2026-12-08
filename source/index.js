@@ -11,6 +11,10 @@ const GENERATOR = Symbol('GENERATOR');
 const STYLER = Symbol('STYLER');
 const IS_EMPTY = Symbol('IS_EMPTY');
 const LEVEL = Symbol('LEVEL');
+const RESTYLE = Symbol('RESTYLE');
+
+// Bounded so an application that generates an unbounded stream of unique combinations keeps a fixed footprint. The limit comfortably covers the hundreds of combinations a log dashboard typically repeats.
+const maxCachedCombinations = 1024;
 
 const styles = Object.create(null);
 
@@ -149,6 +153,55 @@ const proto = Object.defineProperties(
 	},
 );
 
+// SGR close codes only contain a bracket that needs escaping; the escape byte, digits, and separators are literal in a regular expression.
+const escapeRegExp = string => string.replaceAll('[', String.raw`\[`);
+
+// Every style closes with one of a small fixed set of SGR codes. Matching all of them at once lets a whole nested chain reopen on a single pass over the string instead of one full scan per chain link.
+const allCloseCodes = [...new Set(
+	Object.values(ansiStyles)
+		.filter(style => style && typeof style === 'object' && typeof style.close === 'string')
+		.map(style => style.close),
+)].toSorted((first, second) => second.length - first.length);
+
+const allCloseCodesPattern = new RegExp(allCloseCodes.map(code => escapeRegExp(code)).join('|'), 'gv');
+
+const restyleCache = new Map();
+
+const createRestyle = styler => {
+	// Walk from the innermost style outward. For a close code shared by several styles, each outer style has to prepend its opening code so the final sequence is outermost-to-innermost.
+	const signatureParts = [];
+	const restyle = Object.create(null);
+	for (let current = styler; current !== undefined; current = current.parent) {
+		signatureParts.push(current.open, current.close);
+		const previous = restyle[current.close];
+		restyle[current.close] = previous === undefined ? current.open : current.open + previous;
+	}
+
+	// `reset` opens with the same code it closes with. Replacing such a close would make later layers match text inserted by earlier ones, so keep the exact iterative behavior for that rare case.
+	const closeCodes = Object.keys(restyle);
+	for (const openCodes of Object.values(restyle)) {
+		for (const closeCode of closeCodes) {
+			if (openCodes.includes(closeCode)) {
+				return;
+			}
+		}
+	}
+
+	const cacheKey = signatureParts.join('\u{0}');
+	const cached = restyleCache.get(cacheKey);
+	if (cached !== undefined) {
+		return cached;
+	}
+
+	if (restyleCache.size >= maxCachedCombinations) {
+		restyleCache.delete(restyleCache.keys().next().value);
+	}
+
+	restyleCache.set(cacheKey, restyle);
+
+	return restyle;
+};
+
 const createStyler = (open, close, parent) => {
 	let openAll;
 	let closeAll;
@@ -160,13 +213,16 @@ const createStyler = (open, close, parent) => {
 		closeAll = close + parent.closeAll;
 	}
 
-	return {
+	const styler = {
 		open,
 		close,
 		openAll,
 		closeAll,
 		parent,
+		[RESTYLE]: undefined,
 	};
+
+	return styler;
 };
 
 const createBuilder = (self, _styler, _isEmpty) => {
@@ -209,13 +265,27 @@ const applyStyle = (self, string) => {
 
 	const {openAll, closeAll} = styler;
 	if (string.includes('\u{1B}')) {
-		while (styler !== undefined) {
-			// Replace any instances already present with a re-opening code
-			// otherwise only the part of the string until said closing code
-			// will be colored, and the rest will simply be 'plain'.
-			string = stringReplaceAll(string, styler.close, styler.open);
+		let restyle = styler[RESTYLE];
+		if (restyle === undefined) {
+			restyle = createRestyle(styler);
+			styler[RESTYLE] = restyle;
+		}
 
-			styler = styler.parent;
+		// The plan is cached on the styler, so a combination used by many lines is only built once. The undefined case falls back to the exact layer-by-layer replacement above.
+		if (restyle === undefined) {
+			while (styler !== undefined) {
+				// Replace any instances already present with a re-opening code
+				// otherwise only the part of the string until said closing code
+				// will be colored, and the rest will simply be 'plain'.
+				string = stringReplaceAll(string, styler.close, styler.open);
+
+				styler = styler.parent;
+			}
+		} else {
+			string = string.replace(allCloseCodesPattern, match => {
+				const openCodes = restyle[match];
+				return openCodes === undefined ? match : match + openCodes;
+			});
 		}
 	}
 
