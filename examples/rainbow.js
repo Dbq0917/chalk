@@ -1,7 +1,8 @@
+import process from 'node:process';
 import {setTimeout as delay} from 'node:timers/promises';
 import convertColor from 'color-convert';
-import updateLog from 'log-update';
 import chalk from '../source/index.js';
+import {createProgress} from '../source/terminal.js';
 
 const ignoreCharacters = /[^\u{0021}-\u{007E}]/gv;
 
@@ -27,12 +28,21 @@ function rainbow(string, offset) {
 }
 
 async function animateString(string) {
+	const progress = createProgress({stream: process.stdout});
 	for (let index = 0; index < 360 * 5; index++) {
-		updateLog(rainbow(string, index));
+		progress.update(rainbow(string, index));
 		await delay(2); // eslint-disable-line no-await-in-loop
 	}
+
+	progress.stop(rainbow(string, 0));
 }
 
-console.log();
-await animateString('We hope you enjoy Chalk! <3');
-console.log();
+const message = 'We hope you enjoy Chalk! <3';
+
+if (process.stdout.isTTY) {
+	console.log();
+	await animateString(message);
+	console.log();
+} else {
+	process.stdout.write(rainbow(message, 0) + '\n');
+}

@@ -3,9 +3,13 @@ import {
 	stringEncaseCRLFWithFirstIndex,
 } from './utilities.js';
 import ansiStyles from '#ansi-styles';
-import supportsColor from '#supports-color';
+import supportsColor, {createSupportsColor} from '#supports-color';
 
 const {stdout: stdoutColor, stderr: stderrColor} = supportsColor;
+// eslint-disable-next-line n/prefer-global/process -- Optional access keeps the browser build free of a node:process import.
+const defaultStdout = globalThis.process?.stdout;
+// eslint-disable-next-line n/prefer-global/process -- Optional access keeps the browser build free of a node:process import.
+const defaultStderr = globalThis.process?.stderr;
 
 const GENERATOR = Symbol('GENERATOR');
 const STYLER = Symbol('STYLER');
@@ -13,6 +17,7 @@ const IS_EMPTY = Symbol('IS_EMPTY');
 const LEVEL = Symbol('LEVEL');
 
 const styles = Object.create(null);
+const streamLevels = new WeakMap();
 
 const assertValidLevel = level => {
 	if (!Number.isSafeInteger(level) || level < 0 || level > 3) {
@@ -32,13 +37,39 @@ const levelDescriptor = {
 	},
 };
 
+const detectStreamLevel = stream => {
+	// Chalk instances write to a stream, so piping or redirecting must not inherit a forced level from the environment. Explicit `level` options still opt in.
+	if (!stream || stream.isTTY !== true) {
+		return 0;
+	}
+
+	if (stream === defaultStdout) {
+		return stdoutColor ? stdoutColor.level : 0;
+	}
+
+	if (stream === defaultStderr) {
+		return stderrColor ? stderrColor.level : 0;
+	}
+
+	const cached = streamLevels.get(stream);
+	if (cached !== undefined) {
+		return cached;
+	}
+
+	const color = createSupportsColor(stream);
+	const level = color ? color.level : 0;
+	streamLevels.set(stream, level);
+
+	return level;
+};
+
 const applyOptions = (object, options = {}) => {
 	if (options.level !== undefined) {
 		assertValidLevel(options.level);
 	}
 
 	// Detect level if not set manually. Written under the symbol rather than through `level`, as the prototype carrying that accessor is not installed until after this runs.
-	const colorLevel = stdoutColor ? stdoutColor.level : 0;
+	const colorLevel = detectStreamLevel(options.stream ?? defaultStdout);
 	object[LEVEL] = options.level === undefined ? colorLevel : options.level;
 };
 
@@ -234,8 +265,8 @@ const applyStyle = (self, string) => {
 // eslint-disable-next-line unicorn/no-top-level-side-effects -- The style getters must be installed at module load.
 Object.defineProperties(createChalk.prototype, {...styles, level: levelDescriptor});
 
-const chalk = createChalk();
-export const chalkStderr = createChalk({level: stderrColor ? stderrColor.level : 0});
+const chalk = createChalk({stream: defaultStdout});
+export const chalkStderr = createChalk({stream: defaultStderr});
 
 export {
 	modifierNames,
@@ -255,5 +286,18 @@ export {
 	stdoutColor as supportsColor,
 	stderrColor as supportsColorStderr,
 };
+
+export {
+	stripAnsi,
+	stringWidth,
+	stringWidth as displayWidth,
+	stringWidth as getStringWidth,
+	wrapText,
+	wrapText as wrapAnsi,
+	wrapText as wrap,
+	wrapLines,
+	createProgress,
+	createSpinner,
+} from './terminal.js';
 
 export default chalk;

@@ -1,6 +1,7 @@
 // TODO: Make it this when TS supports that.
 // import {ModifierName, ForegroundColor, BackgroundColor, ColorName} from '#ansi-styles';
 // import {ColorInfo, ColorSupportLevel} from '#supports-color';
+import type {WriteStream} from 'node:tty';
 import {
 	ModifierName,
 	ForegroundColorName,
@@ -26,6 +27,13 @@ export interface Options {
 	@throws If the value is neither `undefined` nor an integer from 0 to 3.
 	*/
 	readonly level?: ColorSupportLevel | undefined;
+
+	/**
+	The stream whose terminal capabilities should be detected.
+
+	Defaults to `process.stdout`. A stream that is not a TTY disables color by default, even when `FORCE_COLOR` is set, so redirected output stays free of escape sequences. Pass an explicit `level` to override this.
+	*/
+	readonly stream?: WriteStream | undefined;
 }
 
 /**
@@ -433,5 +441,96 @@ export const backgroundColors: readonly BackgroundColorName[];
 Basic color names. The combination of foreground and background color names.
 */
 export const colors: readonly ColorName[];
+
+export interface ProgressOptions {
+	/**
+	The stream to write to.
+
+	@default process.stdout
+	*/
+	readonly stream?: WriteStream | undefined;
+
+	/**
+	The terminal width used to count wrapped rows.
+
+	@default stream.columns ?? 80
+	*/
+	readonly columns?: number | undefined;
+
+	/**
+	Whether the stream supports cursor movement.
+
+	@default stream.isTTY === true
+	*/
+	readonly isTTY?: boolean | undefined;
+
+	/**
+	Whether to append a newline after the final frame.
+
+	@default true
+	*/
+	readonly newline?: boolean | undefined;
+}
+
+export interface Progress {
+	readonly columns: number;
+	readonly isTTY: boolean;
+	readonly output: string;
+
+	/**
+	Replace the previously rendered frame.
+
+	When the stream is not a TTY, frames are buffered and only the final frame is written by `stop()`.
+	*/
+	update(text: unknown): void;
+
+	/**
+	Alias for `update()`.
+	*/
+	render(text: unknown): void;
+
+	/**
+	Erase the current frame without writing a replacement.
+	*/
+	clear(): void;
+
+	/**
+	Write the final frame and stop accepting updates.
+	*/
+	stop(text?: unknown): void;
+}
+
+/**
+Remove ANSI escape sequences from a string.
+*/
+export function stripAnsi(string: string): string;
+
+/**
+Get the number of terminal columns required to display a string.
+
+ANSI escape sequences are ignored. Grapheme clusters, East Asian wide characters, and emoji are counted the way terminal grids render them.
+*/
+export function stringWidth(string: string): number;
+
+export {stringWidth as displayWidth, stringWidth as getStringWidth};
+
+/**
+Wrap a string to a display width, preserving ANSI styles across line breaks.
+*/
+export function wrapLines(string: string, columns: number): string[];
+
+/**
+Wrap a string to a display width, preserving ANSI styles across line breaks.
+*/
+export function wrapText(string: string, columns: number): string;
+
+export {wrapText as wrapAnsi, wrapText as wrap};
+
+/**
+Create a progress renderer that counts wrapped terminal rows and avoids redraws on redirected streams.
+*/
+export function createProgress(options?: ProgressOptions): Progress;
+
+export const createSpinner: (options?: ProgressOptions) => Progress;
 
 export default chalk;

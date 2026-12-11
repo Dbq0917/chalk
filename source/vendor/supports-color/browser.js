@@ -29,4 +29,8 @@ const supportsColor = {
 	stderr: colorSupport,
 };
 
+export function createSupportsColor() {
+	return colorSupport;
+}
+
 export default supportsColor;

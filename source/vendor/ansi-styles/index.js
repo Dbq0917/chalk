@@ -144,6 +144,26 @@ function assembleStyles() {
 	styles.underlineColor.ansi256 = wrapAnsi256(ANSI_UNDERLINE_OFFSET);
 	styles.underlineColor.ansi16m = wrapAnsi16m(ANSI_UNDERLINE_OFFSET);
 
+	// 16-color quantization uses the lower edge of each 6x6x6 cube cell. Rounding to the nearest cell merges neighbouring tones such as #ff8800 and #ff9900 into the same bright yellow, which loses status colors on basic terminals.
+	const rgbToAnsi256ForAnsi16 = (red, green, blue) => {
+		if (red === green && green === blue) {
+			if (red < 8) {
+				return 16;
+			}
+
+			if (red > 248) {
+				return 231;
+			}
+
+			return Math.round(((red - 8) / 247) * 24) + 232;
+		}
+
+		return 16
+			+ (36 * Math.floor(red / 255 * 5))
+			+ (6 * Math.floor(green / 255 * 5))
+			+ Math.floor(blue / 255 * 5);
+	};
+
 	// From https://github.com/Qix-/color-convert/blob/3f0e0d4e92e235796ccb17f6e85c72094a651f49/conversions.js
 	Object.defineProperties(styles, {
 		rgbToAnsi256: {
@@ -244,11 +264,11 @@ function assembleStyles() {
 			enumerable: false,
 		},
 		rgbToAnsi: {
-			value: (red, green, blue) => styles.ansi256ToAnsi(styles.rgbToAnsi256(red, green, blue)),
+			value: (red, green, blue) => styles.ansi256ToAnsi(rgbToAnsi256ForAnsi16(red, green, blue)),
 			enumerable: false,
 		},
 		hexToAnsi: {
-			value: hex => styles.ansi256ToAnsi(styles.hexToAnsi256(hex)),
+			value: hex => styles.rgbToAnsi(...styles.hexToRgb(hex)),
 			enumerable: false,
 		},
 	});

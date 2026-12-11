@@ -142,6 +142,14 @@ const customChalk = new Chalk({level: 0});
 
 Both the `level` option and the `level` property throw for anything that is not an integer from 0 to 3. Omit the option, or pass `undefined`, to have the level detected instead.
 
+The default instance is stream-aware: when `stdout` is redirected or piped, its level is `0` even if `FORCE_COLOR` is set. Pass an explicit `level` when you intentionally want colored output in a file or a CI log. Use the `stream` option to bind an instance to a different stream:
+
+```js
+import {Chalk} from 'chalk';
+
+const chalkStderr = new Chalk({stream: process.stderr});
+```
+
 ### supportsColor
 
 Detect whether the terminal [supports color](https://github.com/chalk/supports-color). Used internally and handled for you, but exposed for convenience.
@@ -153,6 +161,22 @@ Explicit 256/Truecolor mode can be enabled using the `--color=256` and `--color=
 ### chalkStderr and supportsColorStderr
 
 `chalkStderr` contains a separate instance configured with color support detected for `stderr` stream instead of `stdout`. Override rules from `supportsColor` apply to this too. `supportsColorStderr` is exposed for convenience.
+
+### CLI output helpers
+
+`stringWidth(string)` measures terminal columns while ignoring ANSI escapes. It counts wide CJK characters and emoji grapheme clusters the way a terminal renders them.
+
+`wrapText(string, columns)` and `wrapLines(string, columns)` wrap by display width rather than JavaScript string length. ANSI styles are closed and reopened across line breaks.
+
+`createProgress(options)` renders a replaceable status line. On a TTY it moves the cursor up by the number of terminal rows the previous frame occupied, including wrapped rows. On a redirected stream it buffers updates and writes only the final frame.
+
+```js
+import {createProgress, stringWidth, wrapText} from 'chalk';
+
+const progress = createProgress({stream: process.stdout});
+progress.update(wrapText('+ 中文修复了一处空指针 😀', 25));
+progress.stop(`done (${stringWidth('中文')} columns)`);
+```
 
 ### modifierNames, foregroundColorNames, backgroundColorNames, underlineColorNames, and colorNames
 
